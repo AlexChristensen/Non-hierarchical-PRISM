@@ -3,8 +3,8 @@
 #%%%%%%%%%%%%%%%%%%%%%%%%%%#
 
 # Load packages
-library(psychNetwoRk); library(sbm); library(igraph)
-library(mvtnorm); library(psych); library(GPArotation); library(compiler)
+library(psychNetwoRk); library(igraph); library(mvtnorm)
+library(psych); library(GPArotation); library(compiler)
 
 # Recoverable
 recoverable <- function(simulated)
@@ -22,30 +22,24 @@ recoverable <- function(simulated)
   }
 
   # Ensure symmetric
+  Omega <- abs(Omega)
   Omega <- (Omega + t(Omega)) / 2
 
-  # Estimate SBM
-  SBM <- estimateSimpleSBM(
-    netMat = Omega, model = "gaussian",
-    directed = FALSE, estimOptions = list(
-      nbCores = 1, verbosity = 0, plot = FALSE,
-      nbBlocksRange = blocks
-    )
+  # Log-likelihood of the TRUE partition under the same model
+  truth_loglik <- pp_loglik(membership, Omega > 1e-08, Omega, blocks)
+
+  # Fit the model with the true number of blocks
+  SBM <- fit_planted_partition(Omega, blocks)
+
+  # ARI recovery
+  ari <- compare(as.integer(SBM$membership), as.integer(membership), method = "adjusted.rand")
+
+  return(
+    all(c(
+      ok = abs(ari - 1) < 1e-06,
+      identified = truth_loglik >= SBM$loglik - 1e-08
+    ))
   )
-
-  # Ensure population communities
-  block_index <- which(SBM$storedModels$nbBlocks == blocks)
-
-  # Check the blocks exists
-  if(length(block_index) == 0){
-    return(FALSE)
-  }
-
-  # Update model
-  SBM$setModel(block_index)
-
-  # Return recoverable
-  return(abs(compare(SBM$memberships, membership, method = "adjusted.rand") - 1) < 1e-06)
 
 }
 

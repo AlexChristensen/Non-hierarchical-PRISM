@@ -50,7 +50,7 @@ row.names(conditions) <- NULL
 n_methods <- 10
 
 # Loop over results
-for(i in 21){# seq_len(n_conditions)){
+for(i in seq_len(n_conditions)){
 
   # Obtain condition
   condition <- conditions[i,]
@@ -84,24 +84,13 @@ for(i in 21){# seq_len(n_conditions)){
     }, mc.cores = 50, mc.preschedule = FALSE
   )
 
-  # Check for failed replicates (try-error or NULL from killed workers)
-  failed <- !vapply(replicate_results, is.data.frame, logical(1))
-  if(any(failed)){
-    warning(
-      "Condition ", condition_number, ": failed replicates ",
-      paste(which(failed), collapse = ", "), call. = FALSE
-    )
-  }
-
   # Save condition
   save(replicate_results, file = paste0("./results/condition_", condition_number, ".RData"))
 
   # Remove replicate
   rm(replicate, replicate_results)
   gc(verbose = FALSE)
-  if((i %% 12) == 0){
-    system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
-  }
+  system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
 
   # Print update
   cat(paste0("\r Run ", condition_number, " of ", n_conditions, " completed."))

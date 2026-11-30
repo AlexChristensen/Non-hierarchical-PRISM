@@ -25,6 +25,7 @@ library(psychNetwoRk); library(parallel); library(tidyverse)
 
 # Load source functions
 source("./source/generate_condition.R")
+source("./source/em_sbm.R")
 
 # Set conditions
 conditions <- expand.grid(
