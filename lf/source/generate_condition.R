@@ -5,6 +5,23 @@
 # Load packages
 library(latentFactoR); library(mvtnorm); library(compiler)
 
+# Add local dependence: one correlated residual per factor
+# (proportion_LD = 1 is a count of one pair; add_residuals = 0.20 is jittered uniformly by +/- 0.05,
+# so each residual falls in [0.15, 0.25]).
+# Applied before population error so that the error component is local dependence + TKL.
+add_ld <- function(lf_object)
+{
+  return(
+    add_local_dependence(
+      lf_object = lf_object, method = "correlate_residuals",
+      proportion_LD = 1, add_residuals = 0.20
+    )
+  )
+}
+
+# Compile function
+add_ld <- cmpfun(add_ld)
+
 # Recoverable
 recoverable <- function(simulated)
 {
@@ -206,7 +223,7 @@ generate_condition <- function(condition)
 
         # Obtain error data
         no_overlap_error <- try(add_population_error(
-          lf_object = no_overlap, method = "tkl",
+          lf_object = add_ld(no_overlap), method = "tkl",
           metric = "cfi", fit_value = target,
           control = list(decay = 0.10)
         ), silent = TRUE)
@@ -241,7 +258,7 @@ generate_condition <- function(condition)
 
       # Obtain error data
       no_overlap_error <- try(add_population_error(
-        lf_object = no_overlap, method = "tkl",
+        lf_object = add_ld(no_overlap), method = "tkl",
         metric = "cfi", fit_value = target,
         control = list(decay = 0.10)
       ), silent = TRUE)
@@ -267,7 +284,7 @@ generate_condition <- function(condition)
 
       # Add error
       overlap_error <- try(add_population_error(
-        lf_object = overlap, method = "tkl",
+        lf_object = add_ld(overlap), method = "tkl",
         metric = "cfi", fit_value = target,
         leave_cross_loadings = TRUE,
         control = list(decay = 0.10)
