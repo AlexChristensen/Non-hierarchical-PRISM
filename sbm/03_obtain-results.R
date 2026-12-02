@@ -1,6 +1,6 @@
-#%%%%%%%%%%%%%%%%%%%%%%%%%%%#
-#### Generate Conditions ####
-#%%%%%%%%%%%%%%%%%%%%%%%%%%%#
+#%%%%%%%%%%%%%%%%%%%%%%%%%%#
+#### Obtain Results ####
+#%%%%%%%%%%%%%%%%%%%%%%%%%%#
 
 # Provide password once, then keep sudo alive for as long as this R process lives
 system("sudo -v")
@@ -8,7 +8,6 @@ system(sprintf(
   "( while kill -0 %d 2>/dev/null; do sudo -n -v; sleep 60; done ) >/dev/null 2>&1 &",
   Sys.getpid()))
 system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
-
 
 # Make sure environment has single threaded applications
 Sys.setenv(BLIS_NUM_THREADS = "1")
@@ -60,6 +59,9 @@ row.names(conditions) <- NULL
 n_conditions <- nrow(conditions)
 n_digits <- latentFactoR:::digits(n_conditions) - 1
 
+# Number of methods (rows returned per dataset by `obtain_results`)
+n_methods <- 10
+
 # Loop over results
 for(i in seq_len(n_conditions)){
 
@@ -68,7 +70,7 @@ for(i in seq_len(n_conditions)){
 
   # Set up condition data frame
   condition_df <- do.call(
-    rbind.data.frame, lapply(seq_len(10), function(x){condition})
+    rbind.data.frame, lapply(seq_len(n_methods), function(x){condition})
   )
 
   # Set condition number
@@ -77,31 +79,20 @@ for(i in seq_len(n_conditions)){
   # Load condition
   load(file = paste0("./conditions/condition_", condition_number, ".RData"))
 
-  # Set up membership
-  membership <- rep(seq_len(condition$BLOCKS), each = condition$NODES)
-
   # Generate replicate results
   replicate_results <- mclapply(
-    replicate, function(x){
+    seq_along(replicate), function(j){
 
-      # Obtain base results
-      base_results <- do.call(
-        rbind.data.frame, lapply(x$base$data, obtain_results, membership, condition_df)
+      # Obtain result (base and error)
+      result <- do.call(
+        rbind.data.frame, lapply(replicate[[j]], obtain_results, condition_df)
       )
 
-      # Add error
-      base_results$ERROR <- FALSE
+      # Remove row names
+      row.names(result) <- NULL
 
-      # Obtain error results
-      error_results <- do.call(
-        rbind.data.frame, lapply(x$error$data, obtain_results, membership, condition_df)
-      )
-
-      # Add error
-      error_results$ERROR <- TRUE
-
-      # Combine results
-      return(rbind.data.frame(base_results, error_results))
+      # Return result
+      return(result)
 
     }, mc.cores = 50, mc.preschedule = FALSE
   )
@@ -119,11 +110,9 @@ for(i in seq_len(n_conditions)){
   save(replicate_results, file = paste0("./results/condition_", condition_number, ".RData"))
 
   # Remove replicate
-  rm(replicate_results)
+  rm(replicate, replicate_results)
   gc(verbose = FALSE)
-  if((i %% 12) == 0){
-    system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
-  }
+  system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
 
   # Print update
   cat(paste0("\r Run ", condition_number, " of ", n_conditions, " completed."))
@@ -140,15 +129,12 @@ sbm_results <- do.call(rbind.data.frame, lapply(FILES, function(file){
 # Save results
 save(sbm_results, file = "sbm_results.RData")
 
-sbm_results$NDIM <- as.numeric(sbm_results$NDIM)
-sbm_results$BLOCKS <- as.numeric(sbm_results$BLOCKS)
-
 # Summary of results
 sbm_results %>%
-  filter(!grepl("Error", METHOD)) %>%
   group_by(METHOD, BLOCKS, NODES, ERROR) %>%
   summarize(
     PC = mean(NDIM == BLOCKS, na.rm = TRUE),
     MAE = mean(abs(NDIM - BLOCKS), na.rm = TRUE),
-    MBE = mean(NDIM - BLOCKS, na.rm = TRUE)
+    MBE = mean(NDIM - BLOCKS, na.rm = TRUE),
+    ARI = mean(ARI, na.rm = TRUE)
   ) %>% as.data.frame() %>% print(digits = 2)

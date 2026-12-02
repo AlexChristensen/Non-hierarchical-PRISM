@@ -5,22 +5,94 @@
 # Load packages
 library(psych); library(GPArotation); library(igraph); library(compiler)
 
-# EFA
-efa <- function(R, n.obs, nfactors, randomStarts = 100L, ...)
+# Obtain memberships (non-overlapping: each node belongs to its largest loading)
+obtain_memberships <- function(loadings)
 {
 
-  # Check for number of factors
-  if(nfactors == 0){
+  # Check for NA
+  if(all(is.na(loadings))){
     return(NA)
   }
+
+  # Obtain memberships
+  return(outer(max.col(loadings), seq_len(ncol(loadings)), "=="))
+
+}
+
+# Compile
+obtain_memberships <- cmpfun(obtain_memberships)
+
+# Obtain omega index
+# Collins, L. M., & Dent, C. W. (1988).
+# Omega: A general formulation  of the rand index of cluster recovery suitable for non-disjoint solutions.
+# Multivariate Behavioral Research, 23(2), 231–242.
+omega_index <- function(membership, true_membership)
+{
+
+  # Check for NA
+  if(all(is.na(membership))){
+    return(NA)
+  }
+
+  # Co-membership counts
+  comembership <- tcrossprod(membership)
+  true_comembership <- tcrossprod(true_membership)
+
+  # Obtain lower triangle
+  lower_triangle <- lower.tri(comembership)
+  lower_comembership <- comembership[lower_triangle]
+  true_lower_comembership <- true_comembership[lower_triangle]
+
+  # Guard against single dimensions
+  if(length(unique(true_lower_comembership)) == 1){
+    return(NA)
+  }
+
+  # Total comparisons
+  total <- length(lower_comembership)
+
+  # Maximum overlapping communities (used for bins below)
+  max_overlap <- max(lower_comembership, true_lower_comembership, na.rm = TRUE) + 1
+
+  # omega_u: fraction of pairs whose co-occurrence count matches exactly
+  omega_u <- mean(lower_comembership == true_lower_comembership, na.rm = TRUE)
+
+  # omega_e: expected match fraction under independent marginal distributions
+  freq <- tabulate(lower_comembership + 1, nbins = max_overlap) / total
+  true_freq <- tabulate(true_lower_comembership + 1, nbins = max_overlap) / total
+  omega_e <- sum(freq * true_freq)
+
+  # Return omega index
+  return((omega_u - omega_e) / (1 - omega_e))
+
+}
+
+# Compile
+omega_index <- cmpfun(omega_index)
+
+# EFA
+efa <- function(data, nfactors, corr, n.obs = NULL, randomStarts = 100L, ...)
+{
 
   # Data dimensions
   dimensions <- dim(data)
 
+  # Check for correlations
+  if(dimensions[1] != dimensions[2]){
+    data <- switch(
+      corr,
+      "pearson" = cor(data),
+      "polychoric" = polychoric(data)
+    )
+    n.obs <- dimensions[1]
+  }else if(is.null(n.obs)){
+    n.obs <- 8.3e09
+  }
+
   # Estimate EFA on population correlation matrix
   EFA <- fa(
-    r = R, n.obs = n.obs, nfactors = nfactors,
-    rotate = "none", fm = "uls"
+    r = data, n.obs = n.obs, nfactors = nfactors,
+    rotate = "none", fm = EGAnet:::swiftelse(corr == "pearson", "ml", "uls")
   )
 
   # Check for whether rotation is necessary
@@ -36,96 +108,130 @@ efa <- function(R, n.obs, nfactors, randomStarts = 100L, ...)
       )
     )
 
-    # Set loadings
-    loadings <- rotated$loadings
+    # Update output
+    EFA$loadings <- rotated$loadings
+    EFA$Phi <- rotated$Phi
+
+    # Obtain model-implied correlations
+    EFA$implied_R <- EFA$loadings %*% tcrossprod(EFA$Phi, EFA$loadings)
+    diag(EFA$implied_R) <- 1
 
   }else{
 
-    # Set loadings
-    loadings <- EFA$loadings[,seq_len(nfactors), drop = FALSE]
+    # Obtain model-implied correlations
+    EFA$Phi <- matrix(1)
+    EFA$implied_R <- tcrossprod(EFA$loadings)
+    diag(EFA$implied_R) <- 1
 
   }
 
   # Return
-  return(EGAnet:::reindex_memberships(apply(abs(loadings), 1, which.max)))
+  return(EFA)
 
 }
 
-# Compile function
+# Compile
 efa <- cmpfun(efa)
 
-# Membership comparison
-membership_compare <- function(empirical, true)
+# EFA loadings
+efa_loadings <- function(R, n.obs, nfactors)
 {
 
-  # Check for missing
-  missing <- is.na(empirical)
-
-  # Check for all missing
-  if(all(missing)){
+  # Check for number of factors
+  if(is.na(nfactors) || nfactors < 1){
     return(NA)
   }
 
-  # Return results
-  return(compare(empirical[!missing], true[!missing], method = "adjusted.rand"))
+  # Estimate EFA (guard against too many factors)
+  EFA <- try(
+    EGAnet:::silent_call(efa(
+      data = R, nfactors = nfactors, corr = "polychoric", n.obs = n.obs
+    )), silent = TRUE
+  )
+
+  # Check for error
+  if(is(EFA, "try-error")){
+    return(NA)
+  }
+
+  # Return memberships
+  return(abs(EFA$loadings))
 
 }
 
 # Compile function
-membership_compare <- cmpfun(membership_compare)
+efa_loadings <- cmpfun(efa_loadings)
 
 # Obtain results
-obtain_results <- function(data, membership, condition_df)
+obtain_results <- function(samples, condition_df)
 {
 
-  # Obtain sample size
-  N <- dim(data)[1]
+  # Set error flag
+  error_flag <- "original_results" %in% names(samples)
 
-  # Obtain dimensionality
-  result <- obtain_methods(data)
+  # Obtain true membership vector
+  if(error_flag){
+    membership <- samples$original_results$parameters$membership
+  }else{
+    membership <- samples$parameters$membership
+  }
 
-  # Obtain dimensions
-  dimensions <- unlist(result[-c(1:3)])
+  # Set up true membership (nodes x blocks)
+  true_membership <- outer(membership, sort(unique(membership)), "==")
 
-  # Obtain unique dimensions
-  unique_dimensions <- unique(dimensions)
+  # Obtain dataset
+  return(
+    do.call(rbind.data.frame, lapply(samples$data, function(data){
 
-  # Estimate factor memberships
-  efa_memberships <- lapply(
-    unique_dimensions, function(u){
-      efa(
-        R = attributes(result)$R,
-        n.obs = N,
-        nfactors = u
+      # Obtain sample size
+      N <- dim(data)[1]
+
+      # Obtain dimensionality
+      result <- EGAnet:::silent_call(obtain_methods(data))
+
+      # Obtain dimensions
+      dimensions <- unlist(result[-c(1:3)])
+
+      # Obtain unique dimensions
+      unique_dimensions <- unique(dimensions)
+
+      # Obtain network membership
+      ega_memberships <- lapply(result[1:3], obtain_memberships)
+
+      # Estimate factor memberships
+      efa_memberships <- lapply(
+        unique_dimensions, function(u){
+          obtain_memberships(
+            loadings = efa_loadings(
+              R = attributes(result)$R,
+              n.obs = N,
+              nfactors = u
+            )
+          )
+        }
       )
-    }
+
+      # Set up result
+      combined_result <- data.frame(
+        METHOD = names(result),
+        N = N, ERROR = error_flag,
+        NDIM = c(
+          EGAnet:::nvapply(result[c(1:3)], ncol),
+          dimensions
+        ),
+        ARI = c(
+          EGAnet:::nvapply(ega_memberships, omega_index, true_membership),
+          EGAnet:::nvapply(efa_memberships, omega_index, true_membership)[
+            match(dimensions, unique_dimensions)
+          ]
+        )
+      )
+
+      # Attach condition data frame
+      return(cbind.data.frame(condition_df, combined_result))
+
+    }))
   )
-
-  # Set up result
-  combined_result <- data.frame(
-    METHOD = names(result),
-    N = N,
-    NDIM = c(
-      EGAnet:::unique_length(result$walktrap),
-      EGAnet:::unique_length(result$louvain),
-      EGAnet:::unique_length(result$prism),
-      dimensions
-    ),
-    ARI = c(
-      membership_compare(result$walktrap, membership),
-      membership_compare(result$louvain, membership),
-      membership_compare(result$prism, membership),
-      EGAnet:::nvapply(efa_memberships, membership_compare, membership)[
-        match(dimensions, unique_dimensions)
-      ]
-    )
-  )
-
-  # Attach condition data frame
-  combined_result <- cbind.data.frame(condition_df, combined_result)
-
-  # Return results
-  return(combined_result)
 
 }
 

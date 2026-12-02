@@ -25,21 +25,11 @@ recoverable <- function(simulated)
   Omega <- abs(Omega)
   Omega <- (Omega + t(Omega)) / 2
 
-  # Log-likelihood of the TRUE partition under the same model
-  truth_loglik <- pp_loglik(membership, Omega > 1e-08, Omega, blocks)
+  # Fit SBM with true number of blocks
+  SBM <- estimate_sbm(Omega, blocks)
 
-  # Fit the model with the true number of blocks
-  SBM <- fit_planted_partition(Omega, blocks)
-
-  # ARI recovery
-  ari <- compare(as.integer(SBM$membership), as.integer(membership), method = "adjusted.rand")
-
-  return(
-    all(c(
-      ok = abs(ari - 1) < 1e-06,
-      identified = truth_loglik >= SBM$loglik - 1e-08
-    ))
-  )
+  # Return recovery
+  return(abs(compare(SBM$membership, membership, method = "adjusted.rand") - 1) < 1e-06)
 
 }
 
