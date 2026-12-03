@@ -143,48 +143,12 @@ efa <- function(data, nfactors, corr, n.obs = NULL, randomStarts = 100L, ...)
 # Compile
 efa <- cmpfun(efa)
 
-# EFA loadings
-efa_loadings <- function(R, n.obs, nfactors)
-{
-
-  # Check for number of factors
-  if(is.na(nfactors) || nfactors < 1){
-    return(NA)
-  }
-
-  # Estimate EFA (guard against too many factors)
-  EFA <- try(
-    EGAnet:::silent_call(efa(
-      data = R, nfactors = nfactors, corr = "polychoric", n.obs = n.obs
-    )), silent = TRUE
-  )
-
-  # Check for error
-  if(is(EFA, "try-error")){
-    return(NA)
-  }
-
-  # Return memberships
-  return(abs(EFA$loadings))
-
-}
-
-# Compile function
-efa_loadings <- cmpfun(efa_loadings)
-
 # Obtain results
 obtain_results <- function(samples, condition_df)
 {
 
   # Set error flag
   error_flag <- "original_results" %in% names(samples)
-
-  # Set up true membership
-  if(error_flag){
-    true_membership <- abs(samples$original_results$parameters$loadings) >= 0.40
-  }else{
-    true_membership <- abs(samples$parameters$loadings) >= 0.40
-  }
 
   # Obtain dataset
   return(
@@ -199,30 +163,6 @@ obtain_results <- function(samples, condition_df)
       # Obtain dimensions
       dimensions <- unlist(result[-c(1:3)])
 
-      # Obtain unique dimensions
-      unique_dimensions <- unique(dimensions)
-
-      # Obtain network membership
-      ega_memberships <- lapply(
-        result[1:3], obtain_memberships,
-        true_membership = true_membership,
-        overlap = samples$overlap
-      )
-
-      # Estimate factor memberships
-      efa_memberships <- lapply(
-        unique_dimensions, function(u){
-          obtain_memberships(
-            loadings = efa_loadings(
-              R = attributes(result)$R,
-              n.obs = N,
-              nfactors = u
-            ), true_membership = true_membership,
-            overlap = samples$overlap
-          )
-        }
-      )
-
       # Set up result
       combined_result <- data.frame(
         METHOD = names(result),
@@ -230,12 +170,6 @@ obtain_results <- function(samples, condition_df)
         NDIM = c(
           EGAnet:::nvapply(result[c(1:3)], ncol),
           dimensions
-        ),
-        ARI = c(
-          EGAnet:::nvapply(ega_memberships, omega_index, true_membership),
-          EGAnet:::nvapply(efa_memberships, omega_index, true_membership)[
-            match(dimensions, unique_dimensions)
-          ]
         )
       )
 

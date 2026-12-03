@@ -26,7 +26,7 @@ recoverable <- function(simulated)
   Omega <- (Omega + t(Omega)) / 2
 
   # Fit SBM with true number of blocks
-  SBM <- estimate_sbm(Omega, blocks)
+  SBM <- estimate_sbm(Omega, blocks, nstart = 1000L)
 
   # Return recovery
   return(abs(compare(SBM$membership, membership, method = "adjusted.rand") - 1) < 1e-06)
@@ -186,7 +186,7 @@ generate_condition <- function(condition)
         # Obtain error data
         simulated_error <- try(add_population_error(
           pn_object = simulated_base, method = "tkl", metric = "cfi",
-          fit_value = target, control = list(decay = 0.10)
+          fit_value = target, control = list(decay = 0.20)
         ), silent = TRUE)
 
         # Check if base is recoverable
@@ -214,7 +214,7 @@ generate_condition <- function(condition)
       # Obtain error data
       simulated_error <- try(add_population_error(
         pn_object = simulated_base, method = "tkl", metric = "cfi",
-        fit_value = target, control = list(decay = 0.10)
+        fit_value = target, control = list(decay = 0.20)
       ), silent = TRUE)
 
       # Check if base is recoverable

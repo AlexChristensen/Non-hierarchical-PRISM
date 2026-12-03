@@ -135,6 +135,5 @@ sbm_results %>%
   summarize(
     PC = mean(NDIM == BLOCKS, na.rm = TRUE),
     MAE = mean(abs(NDIM - BLOCKS), na.rm = TRUE),
-    MBE = mean(NDIM - BLOCKS, na.rm = TRUE),
-    ARI = mean(ARI, na.rm = TRUE)
+    MBE = mean(NDIM - BLOCKS, na.rm = TRUE)
   ) %>% as.data.frame() %>% print(digits = 2)

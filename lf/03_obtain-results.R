@@ -113,6 +113,5 @@ lf_results %>%
   summarize(
     PC = mean(NDIM == NFAC, na.rm = TRUE),
     MAE = mean(abs(NDIM - NFAC), na.rm = TRUE),
-    MBE = mean(NDIM - NFAC, na.rm = TRUE),
-    ARI = mean(ARI, na.rm = TRUE)
+    MBE = mean(NDIM - NFAC, na.rm = TRUE)
   ) %>% as.data.frame() %>% print(digits = 2)
