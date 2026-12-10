@@ -817,9 +817,6 @@ obtain_methods <- function(data)
   # EGA
   ega <- EGA(R, n = N, plot.EGA = FALSE)
 
-  # Set names
-  variable_names <- dimnames(ega$network)[[2]]
-
   # Check for flag
   uni_solution <- rep(1, variables)
 
@@ -845,20 +842,6 @@ obtain_methods <- function(data)
   prism <- EGAnet:::swiftelse(
     unidimensional, uni_solution,
     community.prism(ega$network)
-  )
-
-  # Obtain memberships
-  ## Walktrap
-  walktrap <- abs(
-    net.loads(A = ega$network, wc = walktrap)$std[variable_names,, drop = FALSE]
-  )
-  ## Louvain
-  louvain <- abs(
-    net.loads(A = ega$network, wc = louvain)$std[variable_names,, drop = FALSE]
-  )
-  ## PRISM
-  prism <- abs(
-    net.loads(A = ega$network, wc = prism)$std[variable_names,, drop = FALSE]
   )
 
   # Update R diagonal

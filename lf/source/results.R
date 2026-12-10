@@ -168,7 +168,7 @@ obtain_results <- function(samples, condition_df)
         METHOD = names(result),
         N = N, OVERLAP = samples$overlap, ERROR = error_flag,
         NDIM = c(
-          EGAnet:::nvapply(result[c(1:3)], ncol),
+          EGAnet:::nvapply(result[c(1:3)], EGAnet:::unique_length),
           dimensions
         )
       )

@@ -2,12 +2,21 @@
 #### Obtain Results ####
 #%%%%%%%%%%%%%%%%%%%%%%%%%%#
 
+# Optional overrides (set before sourcing this script):
+#   run_ids   : condition numbers to (re)generate; default is all conditions
+#   n_cores   : number of cores for mclapply; default is 50
+#   skip_sudo : TRUE to skip the sudo cache dropping (no password needed)
+if(!exists("skip_sudo")) skip_sudo <- FALSE
+if(!exists("n_cores")) n_cores <- 50
+
 # Provide password once, then keep sudo alive for as long as this R process lives
-system("sudo -v")
-system(sprintf(
-  "( while kill -0 %d 2>/dev/null; do sudo -n -v; sleep 60; done ) >/dev/null 2>&1 &",
-  Sys.getpid()))
-system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
+if(!skip_sudo){
+  system("sudo -v")
+  system(sprintf(
+    "( while kill -0 %d 2>/dev/null; do sudo -n -v; sleep 60; done ) >/dev/null 2>&1 &",
+    Sys.getpid()))
+  system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
+}
 
 # Make sure environment has single threaded applications
 Sys.setenv(BLIS_NUM_THREADS = "1")
@@ -62,8 +71,13 @@ n_digits <- latentFactoR:::digits(n_conditions) - 1
 # Number of methods (rows returned per dataset by `obtain_results`)
 n_methods <- 10
 
+# Conditions to run
+# if(!exists("run_ids")) run_ids <- seq_len(n_conditions)
+
+run_ids <- c(10, 24, 33, 50, 70)
+
 # Loop over results
-for(i in seq_len(n_conditions)){
+for(i in run_ids){
 
   # Obtain condition
   condition <- conditions[i,]
@@ -94,7 +108,7 @@ for(i in seq_len(n_conditions)){
       # Return result
       return(result)
 
-    }, mc.cores = 50, mc.preschedule = FALSE
+    }, mc.cores = n_cores, mc.preschedule = FALSE
   )
 
   # Check for failed replicates (try-error or NULL from killed workers)
@@ -112,7 +126,9 @@ for(i in seq_len(n_conditions)){
   # Remove replicate
   rm(replicate, replicate_results)
   gc(verbose = FALSE)
-  system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
+  if(!skip_sudo){
+    system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
+  }
 
   # Print update
   cat(paste0("\r Run ", condition_number, " of ", n_conditions, " completed."))

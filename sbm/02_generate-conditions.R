@@ -2,12 +2,21 @@
 #### Generate Conditions ####
 #%%%%%%%%%%%%%%%%%%%%%%%%%%%#
 
+# Optional overrides (set before sourcing this script):
+#   run_ids   : condition numbers to (re)generate; default is all conditions
+#   n_cores   : number of cores for mclapply; default is 50
+#   skip_sudo : TRUE to skip the sudo cache dropping (no password needed)
+if(!exists("skip_sudo")) skip_sudo <- FALSE
+if(!exists("n_cores")) n_cores <- 50
+
 # Provide password once, then keep sudo alive for as long as this R process lives
-system("sudo -v")
-system(sprintf(
-  "( while kill -0 %d 2>/dev/null; do sudo -n -v; sleep 60; done ) >/dev/null 2>&1 &",
-  Sys.getpid()))
-system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
+if(!skip_sudo){
+  system("sudo -v")
+  system(sprintf(
+    "( while kill -0 %d 2>/dev/null; do sudo -n -v; sleep 60; done ) >/dev/null 2>&1 &",
+    Sys.getpid()))
+  system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
+}
 
 
 # Make sure environment has single threaded applications
@@ -62,8 +71,11 @@ n_digits <- latentFactoR:::digits(n_conditions) - 1
 # Initialize results
 results <- vector("list", n_conditions)
 
+# Conditions to run
+if(!exists("run_ids")) run_ids <- seq_len(n_conditions)
+
 # Loop over results
-for(i in seq_len(n_conditions)){
+for(i in run_ids){
 
   # Obtain condition
   condition <- conditions[i,]
@@ -75,7 +87,7 @@ for(i in seq_len(n_conditions)){
   replicate <- mclapply(
     seq_len(100), function(j){
       generate_condition(condition)
-    }, mc.cores = 50, mc.preschedule = FALSE
+    }, mc.cores = n_cores, mc.preschedule = FALSE
   )
 
   # Save condition
@@ -84,7 +96,7 @@ for(i in seq_len(n_conditions)){
   # Remove replicate
   rm(replicate)
   gc(verbose = FALSE)
-  if((i %% 12) == 0){
+  if(!skip_sudo && (i %% 12) == 0){
     system("sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'")
   }
 

@@ -206,7 +206,7 @@ generate_condition <- function(condition)
 
         # Obtain error data
         no_overlap_error <- try(add_population_error(
-          lf_object = add_ld(no_overlap), method = "tkl",
+          lf_object = no_overlap, method = "tkl",
           metric = "cfi", fit_value = target,
           control = list(decay = 0.20)
         ), silent = TRUE)

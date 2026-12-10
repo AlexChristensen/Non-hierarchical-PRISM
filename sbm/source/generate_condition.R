@@ -26,7 +26,7 @@ recoverable <- function(simulated)
   Omega <- (Omega + t(Omega)) / 2
 
   # Fit SBM with true number of blocks
-  SBM <- estimate_sbm(Omega, blocks, nstart = 1000L)
+  SBM <- estimate_sbm(Omega, blocks)
 
   # Return recovery
   return(abs(compare(SBM$membership, membership, method = "adjusted.rand") - 1) < 1e-06)
