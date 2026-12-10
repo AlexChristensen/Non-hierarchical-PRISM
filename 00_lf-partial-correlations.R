@@ -3,7 +3,7 @@
 #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%#
 
 # Load packages
-library(latentFactoR); library(parallel); library(tidyverse)
+library(latentFactoR); library(parallel); library(tidyverse); library(ggplot2)
 
 # Load source functions
 source("./source/distributions.R")
@@ -47,8 +47,8 @@ for(i in seq_len(n_conditions)){
         # Simulate structure
         structure <- simulate_factors(
           factors = condition$NFAC, variables = condition$NVAR,
-          loadings = condition$LOAD, cross_loadings = condition$CROSS,
-          correlations = condition$CORF, sample_size = 100
+          loadings = condition$LOAD, cross_loadings = 0.05,
+          correlations = condition$CORF, sample_size = 1
         )
 
         # Obtain partial correlation matrix
@@ -91,23 +91,23 @@ for(i in seq_len(n_conditions)){
 }
 
 # Compile lists
-replicate_df <- do.call(rbind.data.frame, replicates)
+lf_distributions_df <- do.call(rbind.data.frame, replicates)
 
 # Save data frame
-save(replicate_df, file = "replicate_df.RData")
+save(lf_distributions_df, file = "lf_distributions_df.RData")
 
 # Checkpoint ----
 
 # Load data frame
-load(file = "replicate_df.RData")
+load(file = "lf_distributions_df.RData")
 
 # Set distributions
 distributions <- c("beta", "exp", "gamma", "lnorm", "norm", "weibull")
 n_distributions <- length(distributions)
 
 # Check for maximum log-likelihood
-output <- replicate_df %>%
-  group_by(NFAC, NVAR, LOAD, CROSS, CORF, REPLICATE) %>%
+output <- lf_distributions_df %>%
+  group_by(NFAC, NVAR, LOAD, CORF, REPLICATE) %>%
   summarize(logLik = which.max(logLik))
 
 # Check table
@@ -129,11 +129,11 @@ differences <- matrix(
 for(i in seq_len(n_distributions)){
 
   # Store value
-  first <- replicate_df$logLik[replicate_df$distr == distributions[i]]
+  first <- lf_distributions_df$logLik[lf_distributions_df$distr == distributions[i]]
 
   # Compute differences with second value
   for(j in seq_len(n_distributions)){
-    differences[i,j] <- round(mean((first - replicate_df$logLik[replicate_df$distr == distributions[j]]) > 2, na.rm = TRUE), 3)
+    differences[i,j] <- round(mean((first - lf_distributions_df$logLik[lf_distributions_df$distr == distributions[j]]) > 2, na.rm = TRUE), 3)
   }
 
 }
@@ -176,19 +176,72 @@ margin_df <- data.frame(
 print(margin_df, digits = 2)
 
 # Summary of parameters
-weibull_df <- replicate_df[replicate_df$distr == "weibull",]
-
-# Remove extremes
-weibull_df <- weibull_df[weibull_df$param1 < 10,]
+weibull_df <- lf_distributions_df[lf_distributions_df$distr == "weibull",]
 
 # Shape
 hist(weibull_df$param1, breaks = "FD")
 weibull_df %>%
-  group_by(NFAC, LOAD) %>%
+  group_by(NFAC, NVAR, LOAD) %>%
   reframe(tibble::as_tibble_row(as.list(summary(param1))))
 
 # Scale
 hist(weibull_df$param2, breaks = "FD")
 weibull_df %>%
-  group_by(NFAC, LOAD) %>%
+  group_by(NFAC, NVAR, LOAD) %>%
   reframe(tibble::as_tibble_row(as.list(summary(param2))))
+
+## ---- Simulate -------------------------------------------------------------
+n <- 10000
+
+x1 <- psychNetwoRk:::weibull_xoshiro(n, shape = 5,    scale = 0.12)
+x2 <- psychNetwoRk:::weibull_xoshiro(n, shape = 0.80, scale = 0.03)
+
+df <- data.frame(
+  x = c(x1, x2),
+  distribution = factor(
+    rep(c("Weibull(k = 5, \u03bb = 0.12)", "Weibull(k = 0.80, \u03bb = 0.03)"),
+        each = n)
+  )
+)
+
+## ---- Theoretical densities (for comparison) -------------------------------
+grid <- seq(1e-4, max(df$x), length.out = 1000)
+theo <- data.frame(
+  x = rep(grid, 2),
+  y = c(dweibull(grid, shape = 5,    scale = 0.12),
+        dweibull(grid, shape = 0.80, scale = 0.03)),
+  distribution = factor(rep(levels(df$distribution), each = length(grid)),
+                        levels = levels(df$distribution))
+)
+
+## ---- Plot -----------------------------------------------------------------
+p <- ggplot() +
+  geom_density(
+    data = df,
+    aes(x = x, fill = distribution, colour = distribution),
+    alpha = 0.35, linewidth = 0.8,
+    bounds = c(0, Inf)            # reflection boundary correction at 0
+  ) +
+  geom_line(
+    data = theo,
+    aes(x = x, y = y, colour = distribution),
+    linetype = "dashed", linewidth = 0.6
+  ) +
+  coord_cartesian(ylim = c(0, 15)) +   # density of k < 1 diverges at x = 0
+  labs(
+    x = "x",
+    y = "Density",
+    fill = NULL, colour = NULL,
+    caption = "Solid: kernel density estimate (n = 10,000). Dashed: theoretical Weibull density."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "top")
+
+print(p)
+
+# Summary of parameters
+lognormal_df <- lf_distributions_df[lf_distributions_df$distr == "lnorm",]
+
+# Take a look at unidimensional
+quantile(lognormal_df$param1[lognormal_df$NFAC == 1], probs = c(0.05, 0.95))
+quantile(lognormal_df$param2[lognormal_df$NFAC == 1], probs = c(0.05, 0.95))
