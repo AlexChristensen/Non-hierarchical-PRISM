@@ -854,14 +854,15 @@ obtain_methods <- function(data)
   kaiser <- kaiser_guttman(R = R)
 
   # Estimate empirical Kaiser
-  ekc <- empirical_kaiser(R = R, N = N)
+  ff_ekc <- empirical_kaiser(R = R, N = N)
+  ekc <- EKC(R, N)$dimensions
 
   # Estimate comparison data
   cd <- comparison_data(Data = data)
 
   # Estimate factor forest
   ff <- factor_forest(
-    data, R = R, pa = pa, kaiser = kaiser, ekc = ekc, cd = cd
+    data, R = R, pa = pa, kaiser = kaiser, ekc = ff_ekc, cd = cd
   )
 
   # Obtain results
